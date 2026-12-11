@@ -1,0 +1,515 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>BOLA Demo</title>
+<meta name="claude:search" content="Interactive BOLA (Broken Object Level Authorization, OWASP API1:2023, also called IDOR) demo in six steps: token, request, compare, scan, write and fix. You change an order ID or a login and panels turn green, grey or red as a simulated API allows, refuses or leaks data. Styled like a classic blockchain demo, with a dark top bar and tinted panels.">
+<meta name="description" content="See how Broken Object Level Authorization (OWASP API1:2023) works by changing one number in a request.">
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link rel="stylesheet" href="https://fonts.googleapis.com/css2?family=Overpass:wght@400;600;800&family=Overpass+Mono:wght@400;600&display=swap">
+<style>
+/* VOICE everyday teaching tool, as plain and direct as the blockchain demo it follows
+   IDEA a checkpoint: every request passes a row of booths, and one booth is missing
+   PICTURE three linked panels (request, checks, response) that change colour together
+   COLOUR white ground, asphalt bar, signal green / grey / red used only for outcomes
+   TYPE Overpass (road-sign lettering) with Overpass Mono for anything sent or received
+   LAYOUT title and tasks on top, panels full width beneath; stacked on a phone */
+:root{color-scheme:light dark;
+--bg:light-dark(#fff,#141618);--ink:light-dark(#17191c,#eceef0);--soft:light-dark(#50565d,#a9b0b7);--line:light-dark(#c3c8cd,#454b52);
+--field:light-dark(#fff,#0c0d0f);--locked:light-dark(#eef0f1,#1d2023);--bar:#1d1f22;
+--ok1:light-dark(#dcefd6,#17321f);--no1:light-dark(#e5e8ea,#25292d);--leak1:light-dark(#fbd5d0,#471a16);
+--ok2:#1d7a3e;--no2:#59616a;--leak2:#c4211b;--act:light-dark(#1f5fa8,#2f74c4);--link:light-dark(#1a5596,#8dbdf2)}
+:root[data-theme=light]{color-scheme:light}
+:root[data-theme=dark]{color-scheme:dark}
+*{box-sizing:border-box;min-width:0}
+body{margin:0;background:var(--bg);color:var(--ink);font:17px/1.5 Overpass,"Segoe UI",system-ui,sans-serif;overflow-x:clip}
+code,pre,input,.mono{font-family:"Overpass Mono",ui-monospace,Menlo,Consolas,monospace;font-variant-ligatures:none}
+h1{font-size:clamp(32px,4vw,44px);line-height:1.05;letter-spacing:-.02em;font-weight:800;margin:0 0 10px;text-wrap:balance}
+h2{font-size:20px;line-height:1.2;font-weight:800;margin:0 0 14px}
+p{margin:0 0 12px;max-width:68ch}
+a{color:var(--link)}
+:focus-visible{outline:3px solid var(--act);outline-offset:2px}
+.wrap{max-width:1272px;margin:0 auto;padding-inline:16px}
+.top{background:var(--bar);color:#fff}
+.top .wrap{display:flex;justify-content:space-between;align-items:stretch;gap:16px}
+.top b{font-size:20px;font-weight:600;padding:14px 0;white-space:nowrap}
+.top nav{display:flex}
+.top a{color:#c9ced3;text-decoration:none;padding:17px 16px 13px;font-size:16px}
+.top a:hover{color:#fff}
+.top a[aria-current]{background:#000;color:#fff}
+.page{padding-block:32px 0}
+.page[hidden]{display:none}
+.head{display:grid;grid-template-columns:minmax(0,1.5fr) minmax(0,1fr);gap:16px 48px;align-items:end;margin-bottom:22px}
+.head p{margin:0}
+.try{list-style:none;margin:0;padding:0;display:grid;gap:6px;font-size:16px}
+.try li{display:grid;grid-template-columns:22px minmax(0,1fr);gap:10px}
+.try li::before{content:"";width:20px;height:20px;margin-top:2px;border:2px solid var(--soft);border-radius:4px;display:grid;place-items:center;font-size:14px;line-height:1;font-weight:800}
+.try li.done::before{content:"\2713";background:var(--ok2);border-color:var(--ok2);color:#fff}
+.flow{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1fr) minmax(0,1.1fr);gap:28px}
+.pan{position:relative;background:var(--no1);border-radius:6px;padding:20px}
+.flow>.pan:not(:last-child)::after{content:"";position:absolute;left:calc(100% + 7px);top:50%;margin-top:-9px;border:9px solid transparent;border-left:14px solid var(--soft);border-right:0}
+[data-s=ok] .pan{background:var(--ok1)}
+[data-s=leak] .pan{background:var(--leak1)}
+[data-s] .pan.res{color:#fff;background:var(--no2)}
+[data-s=ok] .pan.res{background:var(--ok2)}
+[data-s=leak] .pan.res{background:var(--leak2)}
+.f{display:grid;grid-template-columns:86px minmax(0,1fr);gap:6px 12px;align-items:center;margin-bottom:14px}
+.f>label,.f>.lab{font-weight:600;font-size:16px;text-align:right}
+input[type=text]{width:100%;height:44px;padding:0 10px;font-size:16px;color:var(--ink);background:var(--field);border:1px solid var(--line);border-radius:4px}
+input[readonly]{background:var(--locked)}
+.step{display:grid;grid-template-columns:44px minmax(0,1fr) 44px}
+.step button{height:44px;border:1px solid var(--line);background:var(--locked);color:var(--ink);font:600 20px/1 Overpass,sans-serif;cursor:pointer}
+.step button:first-child{border-radius:4px 0 0 4px;border-right:0}
+.step button:last-child{border-radius:0 4px 4px 0;border-left:0}
+.step input{border-radius:0;text-align:center}
+.seg{display:flex;flex-wrap:wrap;gap:6px}
+.seg button{flex:1 1 auto;min-height:44px;padding:4px 12px 0;border:1px solid var(--line);border-radius:4px;background:var(--field);color:var(--ink);font:400 16px/1.2 Overpass,sans-serif;cursor:pointer}
+.seg button:hover{border-color:var(--ink)}
+.seg button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
+.go{min-height:44px;padding:4px 22px 0;border:0;border-radius:4px;background:var(--act);color:#fff;font:600 17px/1.2 Overpass,sans-serif;cursor:pointer}
+.go:hover{filter:brightness(1.12)}
+.go:disabled{opacity:.55;cursor:default}
+.go.alt{background:transparent;color:var(--ink);border:1px solid var(--line)}
+.sent{margin:0;padding:12px;border-radius:4px;background:var(--field);font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.gates{list-style:none;margin:0;padding:0}
+.gates li{position:relative;display:grid;grid-template-columns:40px minmax(0,1fr);gap:12px;padding-bottom:20px}
+.gates li:last-child{padding-bottom:0}
+.gates li:not(:last-child)::before{content:"";position:absolute;left:18px;top:40px;bottom:0;border-left:4px solid var(--soft)}
+.gates i{width:40px;height:40px;border-radius:50%;display:grid;place-items:center;font:800 20px/1 Overpass,sans-serif;color:#fff;background:var(--no2)}
+.gates .pass i{background:var(--ok2)}
+.gates .gone i{background:transparent;border:3px dashed var(--leak2);color:var(--ink)}
+.gates .idle{opacity:.5}
+.gates b{display:block;line-height:1.25;padding-top:2px}
+.gates span{font-size:15px;line-height:1.35;display:block;overflow-wrap:anywhere}
+.big{font-size:40px;font-weight:800;line-height:1.05;letter-spacing:-.02em;margin:0 0 6px}
+.say{font-size:17px;font-weight:600;line-height:1.35;margin:0 0 14px}
+.res pre{margin:0;padding:12px 14px;border-radius:4px;background:#00000038;font-size:14px;line-height:1.6;white-space:pre-wrap;overflow-wrap:anywhere}
+.note{margin-top:22px}
+.scroll{overflow-x:auto}
+table{border-collapse:collapse;width:100%}
+th,td{text-align:left;padding:8px 10px;border-bottom:1px solid var(--line);font-size:15px}
+th{font-weight:600}
+td.mono{font-size:14px}
+tr.hit[data-s=ok] td{background:var(--ok1)}
+tr.hit[data-s=leak] td,td.bad{background:var(--leak1)}
+tr.hit[data-s=no] td{background:var(--no1)}
+tr.cut td{text-decoration:line-through;background:var(--leak1)}
+.under{margin-top:30px}
+.ctl{display:grid;grid-template-columns:repeat(3,minmax(0,1fr));gap:16px 28px;background:var(--no1);border-radius:6px;padding:18px 20px;margin-bottom:22px}
+.ctl .lab,.ctl label{display:block;font-weight:600;font-size:16px;margin-bottom:6px}
+.two{display:grid;grid-template-columns:repeat(2,minmax(0,1fr));gap:28px}
+.code{margin:0 0 14px;padding:12px 0;border-radius:4px;background:var(--field);font-size:14px;line-height:1.65;overflow-x:auto}
+.code span{display:block;min-height:1.65em;padding:0 12px;white-space:pre}
+.code .new{background:color-mix(in srgb,var(--ok2) 24%,transparent);font-weight:600}
+.code .miss{outline:2px dashed var(--leak2);outline-offset:-4px;height:46.2px;display:grid;align-items:center;font-family:Overpass,sans-serif;font-size:15px;padding-left:40px}
+.code .at{box-shadow:inset 6px 0 var(--ink)}
+.two .res{border-radius:4px;padding:16px;flex:1}
+.two>[data-s]>.pan{height:100%;display:flex;flex-direction:column}
+.grid{display:grid;grid-template-columns:repeat(12,minmax(0,1fr));gap:6px}
+.cell{height:58px;border-radius:4px;background:var(--no1);display:grid;align-content:center;justify-items:center;font-size:14px;line-height:1.25;white-space:nowrap;overflow:hidden}
+.cell b{font-weight:600}
+.cell span{font-size:13px}
+.cell[data-s]{background:var(--no2);color:#fff}
+.cell[data-s=ok]{background:var(--ok2)}
+.cell[data-s=leak]{background:var(--leak2)}
+.tot{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:16px;margin:18px 0}
+.tot div{border-top:3px solid var(--ink);padding-top:8px;font-size:15px;line-height:1.3}
+.tot b{display:block;font-size:40px;line-height:1.05;font-weight:800;letter-spacing:-.02em}
+.tot .hot b{color:light-dark(#c4211b,#ff8a80)}
+.row{display:flex;flex-wrap:wrap;gap:10px;align-items:center}
+.fix{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.7fr);gap:36px;align-items:start}
+.opts{display:grid;gap:8px}
+.opts button{min-height:52px;text-align:left;padding:10px 14px 7px;border:1px solid var(--line);border-radius:4px;background:var(--field);color:var(--ink);font:400 17px/1.3 Overpass,sans-serif;cursor:pointer}
+.opts button:hover{border-color:var(--ink)}
+.opts button[aria-pressed=true]{background:var(--ink);border-color:var(--ink);color:var(--bg);font-weight:600}
+.mat{table-layout:fixed;border-collapse:separate;border-spacing:4px}
+.mat th{border:0;padding:4px 2px;font-size:15px;line-height:1.2}
+.mat thead th{text-align:center}
+.mat thead small{display:block;font-size:13px;font-weight:400;color:var(--soft)}
+.mat td{height:50px;padding:0;border:0;border-radius:4px;text-align:center;font-weight:600;color:#fff;background:var(--no2)}
+.mat td[data-s=ok]{background:var(--ok2)}
+.mat td[data-s=leak]{background:var(--leak2)}
+.verd{font-size:24px;line-height:1.2;font-weight:800;margin:16px 0 8px}
+.steps{margin:0;padding-left:22px}
+.steps li{margin-bottom:10px;padding-left:4px;max-width:64ch}
+.strip{display:none}
+.move{display:flex;justify-content:space-between;gap:12px;margin-top:34px;padding-top:16px;border-top:1px solid var(--line)}
+.move a{font-weight:600;padding:10px 0}
+.foot{background:var(--bar);color:#dfe3e6;padding-block:24px;font-size:15px}
+.foot .wrap{display:grid;grid-template-columns:minmax(0,1fr) minmax(0,1.3fr);gap:16px 48px}
+.foot p{margin:0}
+.foot a{color:#a9cdf7}
+.key{display:grid;gap:6px}
+.key span{display:grid;grid-template-columns:18px minmax(0,1fr);gap:10px}
+.key i{width:18px;height:18px;border-radius:3px;margin-top:2px}
+@media(max-width:1060px){
+.f{grid-template-columns:minmax(0,1fr)}
+.f>label,.f>.lab{text-align:left}
+}
+@media(max-width:900px){
+.flow{grid-template-columns:repeat(2,minmax(0,1fr))}
+.flow>.res{grid-column:1/-1}
+.flow>.pan:nth-child(2)::after{left:50%;top:calc(100% + 7px);margin:0 0 0 -9px;border:9px solid transparent;border-top:14px solid var(--soft);border-bottom:0}
+.head,.fix{grid-template-columns:minmax(0,1fr)}
+.fix{gap:20px}
+.opts{grid-template-columns:repeat(2,minmax(0,1fr))}
+.opts button{font-size:16px;padding-inline:10px}
+.top .wrap{flex-direction:column;gap:0}
+.top b{padding:12px 0 2px}
+.top nav{display:grid;grid-template-columns:repeat(6,minmax(0,1fr));margin-inline:-16px}
+.top a{padding:13px 2px 10px;text-align:center}
+.ctl{grid-template-columns:repeat(2,minmax(0,1fr))}
+.grid{grid-template-columns:repeat(8,minmax(0,1fr))}
+}
+@media(max-width:600px){
+.top a{font-size:13.5px}
+.page{padding-top:22px}
+.flow,.two,.ctl,.foot .wrap{grid-template-columns:minmax(0,1fr)}
+.flow>.pan:not(:last-child)::after{left:50%;top:calc(100% + 7px);margin:0 0 0 -9px;border:9px solid transparent;border-top:14px solid var(--soft);border-bottom:0}
+.grid{grid-template-columns:repeat(6,minmax(0,1fr))}
+.tot{grid-template-columns:repeat(2,minmax(0,1fr))}
+.mat{border-spacing:3px}
+.mat th{font-size:13px}
+.mat td{font-size:14px}
+.strip{display:block;position:sticky;bottom:0;z-index:2;margin:14px -16px 0;padding:12px 16px 9px;color:#fff;background:var(--no2);font-weight:600}
+.strip[data-s=ok]{background:var(--ok2)}
+.strip[data-s=leak]{background:var(--leak2)}
+.stack thead{display:none}
+.stack tr{display:grid;padding-block:8px;border-bottom:1px solid var(--line)}
+.stack td{border:0;padding:4px 8px;display:grid;grid-template-columns:84px minmax(0,1fr)}
+.stack td::before{content:attr(data-l);font:600 14px/1.5 Overpass,sans-serif}
+}
+</style>
+</head>
+<body>
+<header class="top"><div class="wrap"><b>BOLA Demo</b>
+<nav aria-label="Steps"><a href="#token">Token</a><a href="#request">Request</a><a href="#compare">Compare</a><a href="#scan">Scan</a><a href="#write">Write</a><a href="#fix">Fix</a></nav></div></header>
+
+<main class="wrap">
+
+<section class="page" id="p-token">
+<div class="head"><div><h1>Token</h1>
+<p>When you log in, the server signs your name and hands it back as a token. Edit any field below. If the signature no longer matches the name, the server refuses.</p></div>
+<ul class="try"><li data-k="t1">Change the name to bob and leave the signature alone</li><li data-k="t2">Log in as Bob properly</li></ul></div>
+<div class="flow" id="t-flow">
+<div class="pan"><h2>Your browser</h2>
+<div class="f"><span class="lab" id="t-l">Log in as</span><div class="seg" id="t-who" role="group" aria-labelledby="t-l"></div></div>
+<div class="f"><label for="t-name">Name</label><input type="text" id="t-name" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
+<div class="f"><label for="t-sig">Signature</label><input type="text" id="t-sig" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
+<pre class="sent" id="t-sent"></pre></div>
+<div class="pan"><h2>The server</h2>
+<div class="f"><label for="t-got">Name</label><input type="text" id="t-got" readonly></div>
+<div class="f"><label for="t-exp">Expects</label><input type="text" id="t-exp" readonly></div>
+<ol class="gates" id="t-gates"></ol></div>
+<div class="pan res" id="t-res" aria-live="polite"></div>
+</div>
+<div class="strip" id="t-strip"></div>
+<p class="note">This is authentication: proving who you are. It works correctly on every page of this demo, and BOLA still happens. Signatures here are real HMAC-SHA256, cut to 16 characters to fit.</p>
+</section>
+
+<section class="page" id="p-request" hidden>
+<div class="head"><div><h1>Request</h1>
+<p>You are logged in as Alice, and order 101 is Alice’s. The order number is part of the request, so you can change it to anything.</p></div>
+<ul class="try"><li data-k="r1">Change order 101 to 102</li><li data-k="r2">Break the token by one character</li><li data-k="r3">Ask for an order that doesn’t exist</li></ul></div>
+<div class="flow" id="r-flow">
+<div class="pan"><h2>Request</h2>
+<div class="f"><span class="lab" id="r-l">Log in as</span><div class="seg" id="r-who" role="group" aria-labelledby="r-l"></div></div>
+<div class="f"><label for="r-id">Order</label><div class="step"><button type="button" id="r-dn" aria-label="Previous order">&minus;</button><input type="text" id="r-id" inputmode="numeric" autocomplete="off"><button type="button" id="r-up" aria-label="Next order">+</button></div></div>
+<div class="f"><label for="r-tok">Token</label><input type="text" id="r-tok" autocomplete="off" spellcheck="false" autocapitalize="off"></div>
+<pre class="sent" id="r-sent"></pre></div>
+<div class="pan"><h2>What the server checks</h2><ol class="gates" id="r-gates"></ol></div>
+<div class="pan res" id="r-res" aria-live="polite"></div>
+</div>
+<div class="strip" id="r-strip"></div>
+<div class="under"><h2>Orders in the database</h2><div class="scroll"><table class="stack"><thead><tr><th>Order</th><th>Owner</th><th>Item</th><th>Address</th><th>Phone</th></tr></thead><tbody id="r-db"></tbody></table></div></div>
+</section>
+
+<section class="page" id="p-compare" hidden>
+<div class="head"><div><h1>Compare</h1>
+<p>One request goes to two servers. The only difference between them is a single comparison. The thick edge in the code marks the line where the request ended.</p></div>
+<ul class="try"><li data-k="c1">Find a request where both servers agree to answer</li><li data-k="c2">Log in as Carol and ask for order 101</li></ul></div>
+<div class="ctl">
+<div><span class="lab" id="c-l">Log in as</span><div class="seg" id="c-who" role="group" aria-labelledby="c-l"></div></div>
+<div><label for="c-id">Order</label><div class="step"><button type="button" id="c-dn" aria-label="Previous order">&minus;</button><input type="text" id="c-id" inputmode="numeric" autocomplete="off"><button type="button" id="c-up" aria-label="Next order">+</button></div></div>
+<div><span class="lab">Sent to both</span><pre class="sent" id="c-sent"></pre></div>
+</div>
+<div class="two">
+<div id="c-a"><div class="pan"><h2>Without an owner check</h2><pre class="code" id="c-codeA"></pre><div class="pan res" id="c-resA"></div></div></div>
+<div id="c-b"><div class="pan"><h2>With an owner check</h2><pre class="code" id="c-codeB"></pre><div class="pan res" id="c-resB"></div></div></div>
+</div>
+</section>
+
+<section class="page" id="p-scan" hidden>
+<div class="head"><div><h1>Scan</h1>
+<p>Nobody changes the number by hand. A short loop, logged in as Alice with an ordinary account, tries every ID it can find.</p></div>
+<ul class="try"><li data-k="s1">Run the loop against the server with no owner check</li><li data-k="s2">Switch to random IDs and copy them from reviews</li><li data-k="s3">Turn the owner check on and run it again</li></ul></div>
+<div class="ctl" style="grid-template-columns:repeat(auto-fit,minmax(min(100%,300px),1fr))">
+<div><span class="lab" id="s-l1">Where the IDs come from</span><div class="seg" id="s-src" role="group" aria-labelledby="s-l1"></div></div>
+<div><span class="lab" id="s-l2">Server</span><div class="seg" id="s-srv" role="group" aria-labelledby="s-l2"></div></div>
+</div>
+<div class="row"><button type="button" class="go" id="s-run">Run the loop</button><button type="button" class="go alt" id="s-clr">Clear</button><span id="s-why" style="flex:1 1 320px"></span></div>
+<div class="tot" id="s-tot" aria-live="polite"></div>
+<div class="grid" id="s-grid"></div>
+<div class="under" id="s-rev"></div>
+</section>
+
+<section class="page" id="p-write" hidden>
+<div class="head"><div><h1>Write</h1>
+<p>BOLA isn’t only about reading. If PUT and DELETE skip the owner check too, Alice can redirect or cancel other people’s orders.</p></div>
+<ul class="try"><li data-k="w1">Send Bob’s order to a new address</li><li data-k="w2">Delete Carol’s order</li><li data-k="w3">Reset, turn the owner check on and try again</li></ul></div>
+<div class="flow" id="w-flow">
+<div class="pan"><h2>Request</h2>
+<div class="f"><span class="lab" id="w-l1">Log in as</span><div class="seg" id="w-who" role="group" aria-labelledby="w-l1"></div></div>
+<div class="f"><span class="lab" id="w-l2">Method</span><div class="seg" id="w-met" role="group" aria-labelledby="w-l2"></div></div>
+<div class="f"><label for="w-id">Order</label><div class="step"><button type="button" id="w-dn" aria-label="Previous order">&minus;</button><input type="text" id="w-id" inputmode="numeric" autocomplete="off"><button type="button" id="w-up" aria-label="Next order">+</button></div></div>
+<div class="f" id="w-af"><label for="w-ad">Address</label><input type="text" id="w-ad" autocomplete="off"></div>
+<div class="row"><button type="button" class="go" id="w-send">Send</button><button type="button" class="go alt" id="w-reset">Reset orders</button></div></div>
+<div class="pan"><h2>What the server checks</h2>
+<div class="seg" id="w-srv" role="group" aria-label="Owner check" style="margin-bottom:18px"></div>
+<ol class="gates" id="w-gates"></ol></div>
+<div class="pan res" id="w-res" aria-live="polite"></div>
+</div>
+<div class="strip" id="w-strip"></div>
+<div class="under"><h2>Orders in the database</h2><div class="scroll"><table class="stack"><thead><tr><th>Order</th><th>Owner</th><th>Item</th><th>Address</th><th>Last changed by</th></tr></thead><tbody id="w-db"></tbody></table></div></div>
+</section>
+
+<section class="page" id="p-fix" hidden>
+<div class="head"><div><h1>Fix</h1>
+<p>Pick a fix. The grid sends all 24 combinations of caller and order to that server. Most of the popular fixes leave the same red squares behind.</p></div>
+<ul class="try"><li data-k="f1">Find a fix that removes every red square</li><li data-k="f2">Find the one that also hides whether an order exists</li></ul></div>
+<div class="fix"><div class="opts" id="f-opts" role="group" aria-label="Fixes"></div>
+<div><table class="mat" id="f-mat"></table><div id="f-say" aria-live="polite"></div></div></div>
+<div class="two under"><div><h2>Check your own API</h2><ol class="steps"><li>Create two ordinary accounts, A and B.</li><li>As A, create an object and note its ID.</li><li>With B’s token, send that ID to every endpoint that accepts it: GET, PUT, PATCH and DELETE.</li><li>B should get 403 or 404 each time. Any success is BOLA.</li></ol><p>Only test systems you own or have permission to test.</p></div>
+<div><h2>Keep it fixed</h2><p>Add the same check to your automated tests, so a new endpoint can’t ship without it.</p><pre class="code" id="f-test"></pre></div></div>
+</section>
+
+<div class="move" id="move"></div>
+<div style="height:28px"></div>
+</main>
+
+<footer class="foot"><div class="wrap">
+<div class="key"><span><i style="background:#1d7a3e"></i>Allowed: the owner got their own order</span><span><i style="background:#7b848d"></i>Refused: the server sent no order</span><span><i style="background:#e0352e"></i>Leaked: someone reached an order that isn’t theirs</span></div>
+<p>The API is simulated inside this page, so your requests never leave the browser. The people and orders are made up. BOLA is first on the <a href="https://owasp.org/API-Security/editions/2023/en/0xa1-broken-object-level-authorization/">OWASP API Security Top 10 (API1:2023)</a> and is also known as IDOR.</p>
+</div></footer>
+
+<script>
+{
+const $=id=>document.getElementById(id);
+const esc=s=>String(s).replace(/[&<>"']/g,c=>'&#'+c.charCodeAt(0)+';');
+const cap=s=>s?s[0].toUpperCase()+s.slice(1):s;
+
+/* ---- real HMAC-SHA256, written out so the page also works from a plain file ---- */
+const K=[],H0=[];
+for(let n=2,c=0;c<64;n++){let p=true;for(let d=2;d*d<=n;d++)if(n%d===0){p=false;break}
+  if(p){if(c<8)H0.push((Math.sqrt(n)%1)*2**32|0);K.push((Math.cbrt(n)%1)*2**32|0);c++}}
+function sha256(bytes){
+  const len=bytes.length,m=new Uint8Array(((len+8>>6)+1)*64),v=new DataView(m.buffer);
+  m.set(bytes);m[len]=128;v.setUint32(m.length-4,len*8);
+  const h=H0.slice(),w=new Int32Array(64),r=(x,n)=>x>>>n|x<<32-n;
+  for(let o=0;o<m.length;o+=64){
+    for(let i=0;i<64;i++){if(i<16)w[i]=v.getInt32(o+i*4);else{const a=w[i-15],b=w[i-2];
+      w[i]=w[i-16]+(r(a,7)^r(a,18)^a>>>3)+w[i-7]+(r(b,17)^r(b,19)^b>>>10)|0}}
+    let [a,b,c,d,e,f,g,k]=h;
+    for(let i=0;i<64;i++){
+      const t=k+(r(e,6)^r(e,11)^r(e,25))+(e&f^~e&g)+K[i]+w[i]|0,u=(r(a,2)^r(a,13)^r(a,22))+(a&b^a&c^b&c)|0;
+      k=g;g=f;f=e;e=d+t|0;d=c;c=b;b=a;a=t+u|0}
+    [a,b,c,d,e,f,g,k].forEach((x,i)=>h[i]=h[i]+x|0)}
+  const out=new Uint8Array(32),ov=new DataView(out.buffer);h.forEach((x,i)=>ov.setInt32(i*4,x));return out}
+function hmac(key,msg){
+  const te=new TextEncoder(),k=new Uint8Array(64);k.set(te.encode(key));
+  const mix=(p,data)=>{const b=new Uint8Array(64+data.length);k.forEach((x,i)=>b[i]=x^p);b.set(data,64);return sha256(b)};
+  return [...mix(92,mix(54,te.encode(msg)))].map(x=>x.toString(16).padStart(2,'0')).join('')}
+
+/* ---- the simulated API ---- */
+const SECRET='only-the-server-knows-this',PEOPLE=['alice','bob','carol'];
+const sign=name=>hmac(SECRET,name).slice(0,16);
+const tokenFor=name=>name+'.'+sign(name);
+const whoIs=tok=>{const i=tok.lastIndexOf('.');return i>0&&tok.slice(i+1)===sign(tok.slice(0,i))?tok.slice(0,i):null};
+const seed=()=>[
+  {id:'101',owner:'alice',item:'Running shoes',address:'12 Elm Street',phone:'555-0101'},
+  {id:'102',owner:'bob',item:'Blood pressure monitor',address:'48 Cedar Road',phone:'555-0102'},
+  {id:'103',owner:'carol',item:'Engagement ring',address:'7 Harbour Lane',phone:'555-0103'},
+  {id:'104',owner:'alice',item:'Desk lamp',address:'12 Elm Street',phone:'555-0101'},
+  {id:'105',owner:'bob',item:'Passport cover',address:'48 Cedar Road',phone:'555-0102'},
+  {id:'106',owner:'carol',item:'Office chair',address:'7 Harbour Lane',phone:'555-0103'}];
+const TEXT={200:'OK',401:'Unauthorized',403:'Forbidden',404:'Not Found'};
+/* rule: none | client (trusts ?owner= from the caller) | compare | query */
+function api(req,db,rule){
+  const who=whoIs(req.token||''),end=(status,at,o)=>({status,at,who,owner:o?.owner,order:o&&{...o},rule});
+  if(!who)return end(401,0);
+  const o=db.find(x=>x.id===req.id&&(rule!=='query'||x.owner===who));
+  if(!o)return end(404,1);
+  if(rule==='compare'&&o.owner!==who)return end(403,2,o);
+  if(rule==='client'&&o.owner!==req.owner)return end(403,2,o);
+  if(req.method==='PUT'){o.address=req.address;o.by=who}
+  if(req.method==='DELETE'){o.gone=true;o.by=who}
+  return end(200,3,o)}
+const verdict=r=>r.status!==200?'no':r.owner===r.who?'ok':'leak';
+
+/* ---- shared drawing ---- */
+const mark=k=>document.querySelector(`[data-k=${k}]`).classList.add('done');
+function seg(id,opts,now,pick){
+  $(id).innerHTML=opts.map(([v,t])=>`<button type="button" data-v="${esc(v)}" aria-pressed="${v===now()}">${esc(t)}</button>`).join('');
+  $(id).onclick=e=>{const b=e.target.closest('button');if(b){pick(b.dataset.v);sync(id,now())}}}
+const sync=(id,v)=>$(id).querySelectorAll('button').forEach(b=>b.setAttribute('aria-pressed',b.dataset.v===v));
+const names=PEOPLE.map(p=>[p,cap(p)]);
+const gate=(cls,icon,title,text)=>`<li class="${cls}"><i aria-hidden="true">${icon}</i><div><b>${title}</b><span>${text}</span></div></li>`;
+function gates(r,id){
+  const t=r.at>0?gate('pass','&#10003;','Is the token real?',`Yes. This is ${esc(cap(r.who))}.`):gate('stop','&#10005;','Is the token real?','No. The signature doesn’t match.');
+  const x=r.at<1?gate('idle','','Does the order exist?','Not reached'):r.at===1?gate('stop','&#10005;','Does the order exist?',`No. There is no order ${esc(id||'(blank)')}.`):gate('pass','&#10003;','Does the order exist?',`Yes. Order ${esc(id)} was found.`);
+  const own=r.rule==='none'?gate('gone','?','Is it this person’s order?',r.at===3?(r.owner===r.who?'Never checked. It happened to be theirs.':`Never checked. It belongs to ${esc(cap(r.owner))}.`):'This check doesn’t exist.')
+    :r.at<2?gate('idle','','Is it this person’s order?','Not reached'):r.at===2?gate('stop','&#10005;','Is it this person’s order?',`No. It belongs to ${esc(cap(r.owner))}.`):gate('pass','&#10003;','Is it this person’s order?','Yes.');
+  return t+x+own}
+const json=o=>esc(JSON.stringify(o,null,2));
+const view=o=>({id:+o.id,owner:o.owner,item:o.item,address:o.address,phone:o.phone});
+function words(r,m='GET'){
+  const s=verdict(r),A=cap(r.who||''),B=cap(r.owner||'');
+  if(s==='ok')return {GET:`Allowed. ${A} got ${A}’s own order.`,PUT:`Allowed. ${A} changed ${A}’s own order.`,DELETE:`Allowed. ${A} deleted ${A}’s own order.`}[m];
+  if(s==='leak')return {GET:`Leaked. ${A} is reading ${B}’s order.`,PUT:`Changed. ${A} redirected ${B}’s order.`,DELETE:`Deleted. ${A} cancelled ${B}’s order.`}[m];
+  return {401:'Refused. The server doesn’t know who this is.',403:`Refused. ${A} doesn’t own this order.`,404:'Refused. There’s nothing to send back.'}[r.status]}
+function reply(r,m='GET'){
+  const body=r.status!==200?{error:TEXT[r.status]}:m==='DELETE'?{deleted:+r.order.id}:view(r.order);
+  return `<p class="big">${r.status} ${TEXT[r.status]}</p><p class="say">${esc(words(r,m))}</p><pre>${json(body)}</pre>`}
+const strip=(id,r,m)=>{$(id).dataset.s=verdict(r);$(id).textContent=`${r.status}: ${words(r,m)}`};
+const bump=(input,d,fn)=>{const n=parseInt(input.value,10);input.value=Number.isFinite(n)?Math.max(0,n+d):101;fn()};
+
+/* ---- Token ---- */
+const drawToken=()=>{
+  const n=$('t-name').value,s=$('t-sig').value,good=n!==''&&s===sign(n),st=good?'ok':'no';
+  $('t-flow').dataset.s=st;
+  $('t-sent').textContent=`Authorization: Bearer ${n}.${s}`;
+  $('t-got').value=n;$('t-exp').value=sign(n);
+  $('t-gates').innerHTML=good?gate('pass','&#10003;','Do the signatures match?',`Yes. Only the server could have signed “${esc(n)}”.`):gate('stop','&#10005;','Do the signatures match?','No. Someone edited this token, and they can’t make a new signature without the server’s secret.');
+  $('t-res').innerHTML=good?`<p class="big">200 OK</p><p class="say">Allowed. The server knows this is ${esc(cap(n))}.</p><pre>${json({user:n})}</pre>`:`<p class="big">401 Unauthorized</p><p class="say">Refused. The server doesn’t know who this is.</p><pre>${json({error:TEXT[401]})}</pre>`;
+  $('t-strip').dataset.s=st;$('t-strip').textContent=good?`200: Allowed. This is ${cap(n)}.`:'401: Refused. The signature doesn’t match.';
+  sync('t-who',good?n:'');
+  if(n.toLowerCase()==='bob'&&!good)mark('t1');if(n==='bob'&&good)mark('t2')};
+const loginToken=p=>{$('t-name').value=p;$('t-sig').value=sign(p);drawToken()};
+seg('t-who',names,()=>whoIs($('t-name').value+'.'+$('t-sig').value),loginToken);
+$('t-name').oninput=$('t-sig').oninput=drawToken;loginToken('alice');
+
+/* ---- Request ---- */
+const DB=seed();
+const rows=(db,hit,s,last)=>db.map(o=>`<tr class="${o.gone?'cut':o.id===hit?'hit':''}" data-s="${s}"><td class="mono" data-l="Order">${o.id}</td><td data-l="Owner">${cap(o.owner)}</td><td data-l="Item">${esc(o.item)}</td>${last(o)}</tr>`).join('');
+const drawReq=()=>{
+  const id=$('r-id').value.trim(),token=$('r-tok').value,r=api({method:'GET',id,token},DB,'none'),s=verdict(r);
+  $('r-flow').dataset.s=s;
+  $('r-sent').textContent=`GET /api/orders/${id}\nAuthorization: Bearer ${token}`;
+  $('r-gates').innerHTML=gates(r,id);$('r-res').innerHTML=reply(r);strip('r-strip',r);
+  $('r-db').innerHTML=rows(DB,r.at>0?id:'',s,o=>`<td data-l="Address">${esc(o.address)}</td><td class="mono" data-l="Phone">${o.phone}</td>`);
+  sync('r-who',r.who);
+  if(s==='leak')mark('r1');if(r.status===401)mark('r2');if(r.status===404)mark('r3')};
+$('r-id').value='101';$('r-tok').value=tokenFor('alice');
+seg('r-who',names,()=>whoIs($('r-tok').value),p=>{$('r-tok').value=tokenFor(p);drawReq()});
+$('r-id').oninput=$('r-tok').oninput=drawReq;
+$('r-dn').onclick=()=>bump($('r-id'),-1,drawReq);$('r-up').onclick=()=>bump($('r-id'),1,drawReq);drawReq();
+
+/* ---- Compare ---- */
+let cWho='alice',cTouched=false;
+const line=(t,at,now,cls='')=>`<span class="${cls}${at===now?' at':''}">${esc(t)}</span>`;
+const codeFor=(r,safe)=>line("app.get('/api/orders/:id', login, (req, res) => {",0,r.at)
+  +line('  const order = db.orders.get(req.params.id)',-1,r.at)+line('  if (!order) return res.sendStatus(404)',1,r.at)
+  +(safe?line('  if (order.owner !== req.user)',-1,r.at,'new')+line('    return res.sendStatus(403)',2,r.at,'new'):'<span class="miss">Nothing here asks whose order it is</span>')
+  +line('  res.json(order)',3,r.at)+line('})',-1,r.at);
+const drawCmp=()=>{
+  const id=$('c-id').value.trim(),q={method:'GET',id,token:tokenFor(cWho)},a=api(q,DB,'none'),b=api(q,DB,'compare');
+  $('c-sent').textContent=`GET /api/orders/${id}\nBearer ${q.token}`;
+  $('c-a').dataset.s=verdict(a);$('c-b').dataset.s=verdict(b);
+  $('c-codeA').innerHTML=codeFor(a,false);$('c-codeB').innerHTML=codeFor(b,true);
+  $('c-resA').innerHTML=reply(a);$('c-resB').innerHTML=reply(b);
+  if(cTouched&&a.status===200&&b.status===200)mark('c1');if(cWho==='carol'&&id==='101')mark('c2')};
+$('c-id').value='102';
+seg('c-who',names,()=>cWho,p=>{cWho=p;cTouched=true;drawCmp()});
+const cGo=()=>{cTouched=true;drawCmp()};
+$('c-id').oninput=cGo;$('c-dn').onclick=()=>bump($('c-id'),-1,cGo);$('c-up').onclick=()=>bump($('c-id'),1,cGo);drawCmp();
+
+/* ---- Scan ---- */
+let rs=20231;const rnd=n=>(rs=rs*16807%2147483647)%n;
+const hex=n=>Array.from({length:n},()=>rnd(16).toString(16)).join('');
+const uuid=()=>`${hex(8)}-${hex(4)}-4${hex(3)}-${'89ab'[rnd(4)]}${hex(3)}-${hex(12)}`;
+const CROWD=['alice','bob','carol','dana','eli','farah','goran','hana','ivan','jun','kofi','lena','mateo','nadia','omar','priya'];
+const BIG=[];
+for(let n=101;n<=147;n++)if(rnd(5))BIG.push({id:String(n),uid:uuid(),owner:n===101?'alice':CROWD[rnd(CROWD.length)]});
+const BIGU=BIG.map(o=>({...o,id:o.uid}));
+const GUESS=Array.from({length:48},uuid);
+const SAID=['Fast delivery','Great quality','Exactly as described','Would buy again','Nicely packed','Smaller than I expected','My second one','Good value','Arrived early','Colour is perfect','Solid build','Five stars'];
+const REV=BIGU.filter(o=>o.owner!=='alice').filter((o,i)=>i%3===0).slice(0,12).map((o,i)=>({order_id:o.id,name:cap(o.owner),text:SAID[i]}));
+let src='count',srv='none',cells=[],timer=0;
+const WHY={count:'IDs run 100, 101, 102. The loop just counts.',guess:'IDs are random UUIDs. Guessing one is practically impossible, so guessing finds nothing.',reviews:'The IDs are still random, but the public reviews API includes each order_id. The loop reads them from there.'};
+const ids=()=>src==='count'?Array.from({length:48},(_,i)=>String(100+i)):src==='guess'?GUESS:REV.map(r=>r.order_id);
+const drawScan=()=>{
+  $('s-grid').innerHTML=cells.map(c=>`<div class="cell mono"${c.r?` data-s="${verdict(c.r)}"`:''}><b>${c.id.length>6?c.id.slice(0,4)+'…':c.id}</b><span>${c.r?(c.r.status===200?cap(c.r.owner):c.r.status):'&nbsp;'}</span></div>`).join('');
+  const d=cells.filter(c=>c.r),lk=d.filter(c=>verdict(c.r)==='leak'),n=new Set(lk.map(c=>c.r.owner)).size;
+  $('s-tot').innerHTML=`<div><b>${d.length}</b>requests sent</div><div><b>${d.filter(c=>c.r.status!==200).length}</b>refused</div><div class="${lk.length?'hot':''}"><b>${lk.length}</b>other people’s orders leaked</div><div class="${n?'hot':''}"><b>${n}</b>${n===1?'person':'people'} exposed</div>`;
+  $('s-why').textContent=WHY[src]};
+const clearScan=()=>{clearInterval(timer);$('s-run').disabled=false;cells=ids().map(id=>({id}));drawScan();
+  $('s-rev').innerHTML=src!=='reviews'?'':`<h2>Public reviews API, no login needed</h2><pre class="code" style="background:var(--no1)">${REV.slice(0,6).map(r=>`<span>${esc(JSON.stringify(r))}</span>`).join('')}<span>${REV.length-6} more</span></pre>`};
+const runScan=()=>{clearScan();$('s-run').disabled=true;
+  const db=src==='count'?BIG:BIGU,token=tokenFor('alice');let i=0;
+  const one=()=>{cells[i].r=api({method:'GET',id:cells[i].id,token},db,srv);i++};
+  const end=()=>{clearInterval(timer);$('s-run').disabled=false;if(srv==='none'&&src==='count')mark('s1');if(srv==='none'&&src==='reviews')mark('s2');if(srv==='compare'&&src!=='guess')mark('s3')};
+  if(matchMedia('(prefers-reduced-motion:reduce)').matches){while(i<cells.length)one();drawScan();end();return}
+  timer=setInterval(()=>{one();drawScan();if(i>=cells.length)end()},45)};
+seg('s-src',[['count','Count up'],['guess','Guess UUIDs'],['reviews','Copy UUIDs']],()=>src,v=>{src=v;clearScan()});
+seg('s-srv',[['none','No owner check'],['compare','Owner check']],()=>srv,v=>{srv=v;clearScan()});
+$('s-run').onclick=runScan;$('s-clr').onclick=clearScan;clearScan();
+
+/* ---- Write ---- */
+let wDb=seed(),wWho='alice',wMet='PUT',wSrv='none',wReset=false;
+const drawWdb=()=>$('w-db').innerHTML=rows(wDb,'','',o=>{const bad=o.by&&o.by!==o.owner;return `<td data-l="Address"${bad&&!o.gone?' class="bad"':''}>${esc(o.address)}</td><td data-l="Changed by"${bad?' class="bad"':''}>${o.by?cap(o.by)+(o.gone?' (deleted)':''):'Nobody'}</td>`});
+const idleW=()=>{$('w-flow').dataset.s='no';$('w-af').hidden=wMet!=='PUT';$('w-af').style.display=wMet==='PUT'?'':'none';
+  $('w-gates').innerHTML=gate('idle','','Is the token real?','Waiting')+gate('idle','','Does the order exist?','Waiting')+(wSrv==='none'?gate('gone','?','Is it this person’s order?','This check doesn’t exist.'):gate('idle','','Is it this person’s order?','Waiting'));
+  const id=$('w-id').value.trim();
+  $('w-res').innerHTML=`<p class="big">Ready to send</p><p class="say">Nothing changes until you press Send.</p><pre>${esc(`${wMet} /api/orders/${id}\nBearer ${tokenFor(wWho)}`+(wMet==='PUT'?`\n\n${JSON.stringify({address:$('w-ad').value},null,2)}`:''))}</pre>`;
+  $('w-strip').dataset.s='no';$('w-strip').textContent='Ready to send'};
+const sendW=()=>{
+  const id=$('w-id').value.trim(),r=api({method:wMet,id,token:tokenFor(wWho),address:$('w-ad').value},wDb.filter(o=>!o.gone),wSrv),s=verdict(r);
+  $('w-flow').dataset.s=s;$('w-gates').innerHTML=gates(r,id);$('w-res').innerHTML=reply(r,wMet);strip('w-strip',r,wMet);drawWdb();
+  if(s==='leak'&&wMet==='PUT'&&r.owner==='bob')mark('w1');if(s==='leak'&&wMet==='DELETE'&&r.owner==='carol')mark('w2');if(wReset&&r.status===403)mark('w3')};
+$('w-id').value='102';$('w-ad').value='12 Elm Street';
+seg('w-who',names,()=>wWho,p=>{wWho=p;idleW()});
+seg('w-met',[['GET','GET'],['PUT','PUT'],['DELETE','DELETE']],()=>wMet,m=>{wMet=m;idleW()});
+seg('w-srv',[['none','No owner check'],['compare','Owner check']],()=>wSrv,v=>{wSrv=v;idleW()});
+$('w-id').oninput=$('w-ad').oninput=idleW;$('w-dn').onclick=()=>bump($('w-id'),-1,idleW);$('w-up').onclick=()=>bump($('w-id'),1,idleW);
+$('w-send').onclick=sendW;$('w-reset').onclick=()=>{wDb=seed();wReset=true;drawWdb();idleW()};idleW();drawWdb();
+
+/* ---- Fix ---- */
+const FIX=[
+ {k:'login',t:'Require a login',rule:'none',why:'The login works: callers without a token get 401. But Alice has a real account, and the server never compares the order’s owner with Alice.',req:'GET /api/orders/102\nBearer {alice}'},
+ {k:'hide',t:'Hide the link in the app',rule:'none',why:'The app no longer shows Bob’s order to Alice, but the API still answers. Attackers talk to the API directly and never open the app.',req:'curl /api/orders/102 \\\n  -H "Authorization: Bearer {alice}"'},
+ {k:'uuid',t:'Use random IDs',rule:'none',why:'Random IDs stop counting, not access. Once an ID shows up in a link, a log or another endpoint, the order opens for anyone logged in. The grid assumes the ID is known.',req:'GET /api/orders/'+BIGU[1].id+'\nBearer {alice}'},
+ {k:'client',t:'Ask the caller who the owner is',rule:'client',why:'The server compares the owner with a value the caller typed. Alice types bob and passes. Identity has to come from the token.',req:'GET /api/orders/102?owner=bob\nBearer {alice}'},
+ {k:'compare',t:'Compare the owner with the token',rule:'compare',why:'After loading the order, compare its owner with the user from the verified token. Everyone else gets 403.',node:"const order = await db.orders.get(req.params.id)\nif (!order) return res.sendStatus(404)\n+if (order.ownerId !== req.user.id)\n+  return res.sendStatus(403)\nres.json(order)",py:"order = db.get(Order, order_id)\nif order is None:\n    raise HTTPException(404)\n+if order.owner_id != user.id:\n+    raise HTTPException(403)\nreturn order"},
+ {k:'query',t:'Put the owner in the query',rule:'query',why:'Search only among the caller’s own orders. Other people’s orders come back as 404, exactly like orders that don’t exist, so the reply gives nothing away.',node:"const order = await db.orders.findOne({\n  id: req.params.id,\n+  ownerId: req.user.id\n})\nif (!order) return res.sendStatus(404)\nres.json(order)",py:"order = db.scalar(select(Order).where(\n    Order.id == order_id,\n+    Order.owner_id == user.id))\nif order is None:\n    raise HTTPException(404)\nreturn order"}];
+let fx='login',lang='node';
+const diff=t=>t.split('\n').map(l=>`<span${l[0]==='+'?' class="new"':''}>${esc(l[0]==='+'?l.slice(1):l)||' '}</span>`).join('');
+const drawFix=()=>{
+  const f=FIX.find(x=>x.k===fx);let leaks=0;
+  const body=[null,...PEOPLE].map(p=>`<tr><th scope="row">${p?cap(p):'No login'}</th>${DB.map(o=>{
+    const r=api({method:'GET',id:o.id,token:p?tokenFor(p):'',owner:o.owner},DB,f.rule),s=verdict(r);if(s==='leak')leaks++;
+    return `<td data-s="${s}" title="${esc(words(r))}">${r.status}</td>`}).join('')}</tr>`).join('');
+  $('f-mat').innerHTML=`<thead><tr><th scope="col" style="width:19%;text-align:left">Caller</th>${DB.map(o=>`<th scope="col">${o.id}<small>${cap(o.owner)}</small></th>`).join('')}</tr></thead><tbody>${body}</tbody>`;
+  $('f-say').innerHTML=`<p class="verd">${leaks?`${leaks} of 24 requests still leak`:'No leaks. Owners still get their own orders.'}</p><p>${esc(f.why)}</p>`
+    +(f.req?`<h2 style="margin-top:18px">How it’s beaten</h2><pre class="code" style="background:var(--no1)">${diff(f.req.replace('{alice}',tokenFor('alice')))}</pre>`
+    :`<div class="seg" id="f-lang" role="group" aria-label="Language" style="margin:16px 0 10px;max-width:320px"></div><pre class="code" style="background:var(--no1)">${diff(f[lang])}</pre>`);
+  if(!f.req)seg('f-lang',[['node','Node'],['py','Python']],()=>lang,v=>{lang=v;drawFix()});
+  if(!leaks)mark('f1');if(f.rule==='query')mark('f2')};
+seg('f-opts',FIX.map(f=>[f.k,f.t]),()=>fx,v=>{fx=v;drawFix()});drawFix();
+$('f-test').style.background='var(--no1)';
+$('f-test').innerHTML=diff("test('B cannot open an order owned by A', async () => {\n  const order = await createOrder(userA)\n  const res = await get(`/api/orders/${order.id}`, userB)\n  expect([403, 404]).toContain(res.status)\n})");
+
+/* ---- pages ---- */
+const PAGES=['token','request','compare','scan','write','fix'];
+const show=first=>{
+  const h=location.hash.slice(1),p=PAGES.includes(h)?h:'token',i=PAGES.indexOf(p);
+  PAGES.forEach(x=>$('p-'+x).hidden=x!==p);
+  document.querySelectorAll('.top nav a').forEach(a=>a.hash==='#'+p?a.setAttribute('aria-current','page'):a.removeAttribute('aria-current'));
+  $('move').innerHTML=(i?`<a href="#${PAGES[i-1]}">Back: ${cap(PAGES[i-1])}</a>`:'<span></span>')+(i<PAGES.length-1?`<a href="#${PAGES[i+1]}">Next: ${cap(PAGES[i+1])}</a>`:'<a href="#token">Start again</a>');
+  if(first!==true)scrollTo(0,0)};
+addEventListener('hashchange',show);show(true);
+}
+</script>
+</body>
+</html>
